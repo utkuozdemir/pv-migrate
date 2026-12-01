@@ -40,7 +40,7 @@ jobs:
         uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
         with:
           # renovate: depName=go-task/task datasource=github-releases
-          version: 3.54.0
+          version: 3.55.0
       # every linter and the unit tests at the versions pinned in
       # hack/dev.Dockerfile, in the same containers a developer gets locally.
       # Nothing is installed here, so CI and a workstation cannot drift apart.
