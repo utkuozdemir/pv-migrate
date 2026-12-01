@@ -20,7 +20,7 @@
 # renovate: depName=golangci/golangci-lint datasource=github-releases
 ARG GOLANGCI_LINT_VERSION=2.15.0
 # renovate: depName=mvdan/sh datasource=github-releases
-ARG SHFMT_VERSION=3.14.1
+ARG SHFMT_VERSION=3.15.0
 # the single declaration of the goreleaser version: the workflows read it from
 # here rather than carrying their own, so the version that validates the release
 # config is always the version that performs the release
