@@ -58,7 +58,7 @@ spec:
               cp -v "{{ .Values.sshd.privateKeyMountPath }}" "$HOME/.ssh/"
               chmod 400 "$HOME/.ssh/$privateKeyFilename"
               {{- end }}
-              /usr/sbin/sshd -D -e -f /etc/ssh/sshd_config -o Port={{ .Values.sshd.containerPort }} -o HostKey=/tmp/ssh_host_ed25519_key -o HostKey=/tmp/ssh_host_ecdsa_key
+              exec /usr/sbin/sshd -D -e -f /etc/ssh/sshd_config -o Port={{ .Values.sshd.containerPort }} -o HostKey=/tmp/ssh_host_ed25519_key -o HostKey=/tmp/ssh_host_ecdsa_key
           securityContext:
             {{- toYaml .Values.sshd.securityContext | nindent 12 }}
           image: "{{ .Values.sshd.image.repository }}:{{ .Values.sshd.image.tag }}"
