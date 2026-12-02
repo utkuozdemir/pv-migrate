@@ -193,7 +193,7 @@ tasks:
     desc: update generated helm chart docs
     cmds:
       - task: tools-image
-      - "{{.TOOLS}} helm-docs --chart-search-root internal/helm"
+      - "{{.TOOLS}} helm-docs --skip-version-footer --chart-search-root internal/helm"
 
   build:
     desc: build
