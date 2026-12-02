@@ -28,7 +28,7 @@ ARG GORELEASER_VERSION=v2.20.3
 
 FROM goreleaser/goreleaser:${GORELEASER_VERSION}@sha256:3019e0e61c99808e42ce60c9cf77f7882685ffd2bd09d18ef6da8f9c9810e71c AS goreleaser-bin
 FROM alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67 AS helm-bin
-FROM jnorwood/helm-docs:v1.14.2@sha256:7e562b49ab6b1dbc50c3da8f2dd6ffa8a5c6bba327b1c6335cc15ce29267979c AS helm-docs-bin
+FROM jnorwood/helm-docs:v1.15.1@sha256:7461e4371ac7fe04f1d7057d65f4c3b60c15e3c3485c246a793e82a4ae58d60a AS helm-docs-bin
 
 # released binaries, fetched rather than compiled, so no check waits on a
 # toolchain build. The downloads are a linear chain: bumping an earlier tool
