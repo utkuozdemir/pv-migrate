@@ -304,3 +304,35 @@ func TestResourceNamesDeriveFromTheReleaseName(t *testing.T) {
 		assert.NotContains(t, content, "renamed", "%s honors a name override the tool does not know about", file)
 	}
 }
+
+func TestSshdScriptExecsDaemon(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		extra map[string]any
+	}{
+		{
+			name:  "public key only",
+			extra: map[string]any{"publicKey": "ssh-ed25519 AAAA"},
+		},
+		{
+			name: "with private key mount",
+			extra: map[string]any{
+				"publicKey":       "ssh-ed25519 AAAA",
+				"privateKeyMount": true,
+				"privateKey":      "PRIVATE",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			script := containerScript(t, render(t, component("sshd", tc.extra)), "sshd")
+			lines := strings.Split(strings.TrimSpace(script), "\n")
+			lastLine := strings.TrimSpace(lines[len(lines)-1])
+
+			assert.True(t, strings.HasPrefix(lastLine, "exec /usr/sbin/sshd "), "got %q", lastLine)
+		})
+	}
+}
