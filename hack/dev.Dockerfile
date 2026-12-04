@@ -24,9 +24,9 @@ ARG SHFMT_VERSION=3.15.0
 # the single declaration of the goreleaser version: the workflows read it from
 # here rather than carrying their own, so the version that validates the release
 # config is always the version that performs the release
-ARG GORELEASER_VERSION=v2.20.3
+ARG GORELEASER_VERSION=v2.20.4
 
-FROM goreleaser/goreleaser:${GORELEASER_VERSION}@sha256:3019e0e61c99808e42ce60c9cf77f7882685ffd2bd09d18ef6da8f9c9810e71c AS goreleaser-bin
+FROM goreleaser/goreleaser:${GORELEASER_VERSION}@sha256:fe48bfa2b4057fc83160c3dc27257570072f3816ae8cb63c7cc2f8ec5810ed17 AS goreleaser-bin
 FROM alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67 AS helm-bin
 FROM jnorwood/helm-docs:v1.15.1@sha256:7461e4371ac7fe04f1d7057d65f4c3b60c15e3c3485c246a793e82a4ae58d60a AS helm-docs-bin
 
@@ -34,7 +34,7 @@ FROM jnorwood/helm-docs:v1.15.1@sha256:7461e4371ac7fe04f1d7057d65f4c3b60c15e3c34
 # toolchain build. The downloads are a linear chain: bumping an earlier tool
 # re-fetches the later ones, which is a few seconds and not worth a stage per
 # tool.
-FROM alpine:3@sha256:00bf191114badd78fb4f7e6bf660e95a73979d7c7dffe2a36b4a089ccbc017c8 AS tools
+FROM alpine:3@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS tools
 RUN apk add --no-cache curl tar git
 ARG TARGETARCH
 ARG GOLANGCI_LINT_VERSION
