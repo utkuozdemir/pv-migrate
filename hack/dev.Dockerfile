@@ -24,9 +24,9 @@ ARG SHFMT_VERSION=3.15.0
 # the single declaration of the goreleaser version: the workflows read it from
 # here rather than carrying their own, so the version that validates the release
 # config is always the version that performs the release
-ARG GORELEASER_VERSION=v2.20.4
+ARG GORELEASER_VERSION=v2.20.5
 
-FROM goreleaser/goreleaser:${GORELEASER_VERSION}@sha256:fe48bfa2b4057fc83160c3dc27257570072f3816ae8cb63c7cc2f8ec5810ed17 AS goreleaser-bin
+FROM goreleaser/goreleaser:${GORELEASER_VERSION}@sha256:f7b88afd5a1bcb05c66068df2dd64b08a217587798d5d213d0bbc19029024b80 AS goreleaser-bin
 FROM alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67 AS helm-bin
 FROM jnorwood/helm-docs:v1.15.1@sha256:7461e4371ac7fe04f1d7057d65f4c3b60c15e3c3485c246a793e82a4ae58d60a AS helm-docs-bin
 
