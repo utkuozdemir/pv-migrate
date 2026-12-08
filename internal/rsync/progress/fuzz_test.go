@@ -21,6 +21,7 @@ func FuzzParseLine(f *testing.F) {
 	f.Add("     32,768   0%    0.00kB/s    0:00:00")
 	f.Add("  1,234,567  45%    1.00MB/s    0:00:01")
 	f.Add("  1,234,567 100%    1.00MB/s    0:00:01 (xfr#1, to-chk=0/1)")
+	f.Add("    104,333,312B  99%   6.11MB/s    0:00:17 (xfr#199, to-chk=1/201)")
 	f.Add("total size is 1,234,567  speedup is 1.00")
 	f.Add("sending incremental file list")
 	// Not rsync output: a three-digit percentage used to be accepted and reported
