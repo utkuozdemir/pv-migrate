@@ -17,8 +17,10 @@ var (
 	// transferring differs from the total it started with, and there is no way to
 	// tell such a line apart from a file name that happens to look like progress.
 	// Either way it is not a reading the consumers can use, so it does not match.
+	// rsync 3.5+ appends a "B" unit to raw byte counts in --info=progress2
+	// output, while older releases print the bare number.
 	progressRegex = regexp.MustCompile(
-		`\s*(?P<bytes>[0-9]+(,[0-9]+)*)\s+(?P<percentage>100|[0-9]{1,2})%`,
+		`\s*(?P<bytes>[0-9]+(,[0-9]+)*)B?\s+(?P<percentage>100|[0-9]{1,2})%`,
 	)
 	rsyncEndRegex = regexp.MustCompile(`\s*total size is (?P<bytes>[0-9]+(,[0-9]+)*)`)
 )
