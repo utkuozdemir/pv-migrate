@@ -139,6 +139,10 @@ What a block quotes is drawn in bright blue, so the evidence reads as its own la
 Every color is one of the terminal's sixteen theme colors, or bold, or faint, never a fixed RGB value.
 A color scheme defines those sixteen for its own background, so they stay readable on light and dark themes alike, and a fixed value that looks right on one is unreadable on the other.
 
+When stderr is an interactive terminal (not piped, not `--log-format json`, not `TERM=dumb`, and never when driven through the `pvmigrate` library API), the CLI adopts modern terminal protocols that surface live status and progress in supporting terminals and degrade silently elsewhere.
+`internal/console` emits Program Status (`OSC 7501`) and tab or taskbar progress (`OSC 9;4`) via a context-attached reporter created in `internal/app`.
+It always emits `OSC 7501` before `OSC 9;4` in the same write so `OSC 7501`-aware terminals stop mapping `OSC 9;4` and never see a transient overwrite, and it clears `OSC 9;4` on completion and cancellation so terminals without shell integration never keep a stuck bar while `OSC 7501` leaves `done` or `error` until focused.
+
 A run ends on its verdict.
 The success line comes after the cleanup, and a failure ends with one `ERR` line that carries the cause.
 When a single strategy failed, its error is that cause and nothing repeats it.

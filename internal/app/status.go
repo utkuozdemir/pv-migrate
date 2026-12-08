@@ -59,6 +59,23 @@ func runStatus(
 	ctx context.Context, logger *slog.Logger, kubeconfig, kubeContext, namespace, operationID string,
 	follow, structuredLogs bool,
 ) error {
+	if follow {
+		return runWithTerminalStatus(
+			ctx, os.Stderr, structuredLogs,
+			"Following "+operationID, "Operation "+operationID+" succeeded",
+			func(ctx context.Context) error {
+				return executeStatus(ctx, logger, kubeconfig, kubeContext, namespace, operationID, true, structuredLogs)
+			},
+		)
+	}
+
+	return executeStatus(ctx, logger, kubeconfig, kubeContext, namespace, operationID, false, structuredLogs)
+}
+
+func executeStatus(
+	ctx context.Context, logger *slog.Logger, kubeconfig, kubeContext, namespace, operationID string,
+	follow, structuredLogs bool,
+) error {
 	client, err := k8s.GetClusterClient(kubeconfig, kubeContext, logger)
 	if err != nil {
 		return err
@@ -93,35 +110,42 @@ func runStatus(
 	// the evidence below it has context, then the explanation closes, and the
 	// exit code is non-zero so automation sees the failure too.
 	if job.Status.Failed > 0 {
-		printJobStatus(job, logger)
-
-		palette := console.Palette{Enabled: console.ForTerminal(isatty.IsTerminal(os.Stderr.Fd()), structuredLogs)}
-		explanation := k8s.DescribeJobFailure(ctx, client.KubeClient, job)
-
-		// The migration summary's shape: the verdict with its cause first, the
-		// evidence below it. In structured mode the explanation travels as a
-		// record instead, and the evidence follows the same rule.
-		if structuredLogs {
-			if explanation != "" {
-				logger.Error("❌ Operation failed", "error", explanation)
-			}
-		} else {
-			fmt.Fprintf(os.Stderr, "\n%s\n", palette.Bold("Why the operation failed:"))
-
-			for line := range strings.SplitSeq(explanation, "\n") {
-				fmt.Fprintf(os.Stderr, "  %s\n", palette.Quote(line))
-			}
-		}
-
-		k8s.WriteJobFailureEvidence(ctx, client.KubeClient, job, structuredLogs, palette, os.Stderr, logger)
-
-		return fmt.Errorf("operation %s failed", operationID)
+		return reportFailedJob(ctx, client.KubeClient, job, operationID, structuredLogs, logger)
 	}
 
 	printJobStatus(job, logger)
 	k8s.WarnCompletedJob(ctx, client.KubeClient, job, narrate.Detail(logger, 1))
 
 	return nil
+}
+
+func reportFailedJob(
+	ctx context.Context, cli kubernetes.Interface, job *batchv1.Job, operationID string,
+	structuredLogs bool, logger *slog.Logger,
+) error {
+	printJobStatus(job, logger)
+
+	palette := console.Palette{Enabled: console.ForTerminal(isatty.IsTerminal(os.Stderr.Fd()), structuredLogs)}
+	explanation := k8s.DescribeJobFailure(ctx, cli, job)
+
+	// The migration summary's shape: the verdict with its cause first, the
+	// evidence below it. In structured mode the explanation travels as a
+	// record instead, and the evidence follows the same rule.
+	if structuredLogs {
+		if explanation != "" {
+			logger.Error("❌ Operation failed", "error", explanation)
+		}
+	} else {
+		fmt.Fprintf(os.Stderr, "\n%s\n", palette.Bold("Why the operation failed:"))
+
+		for line := range strings.SplitSeq(explanation, "\n") {
+			fmt.Fprintf(os.Stderr, "  %s\n", palette.Quote(line))
+		}
+	}
+
+	k8s.WriteJobFailureEvidence(ctx, cli, job, structuredLogs, palette, os.Stderr, logger)
+
+	return fmt.Errorf("operation %s failed", operationID)
 }
 
 func followJobProgress(

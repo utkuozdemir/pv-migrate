@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/utkuozdemir/pv-migrate/internal/console"
 	"github.com/utkuozdemir/pv-migrate/internal/migration"
 	"github.com/utkuozdemir/pv-migrate/internal/narrate"
 	"github.com/utkuozdemir/pv-migrate/internal/strategy"
@@ -89,4 +90,37 @@ func assertLinesInOrder(t *testing.T, output string, prefixes ...string) {
 	}
 
 	assert.Len(t, prefixes, next, "missing in order: %q\n\noutput:\n%s", prefixes[min(next, len(prefixes)-1)], output)
+}
+
+func TestRunResetsTerminalStatusPerStrategy(t *testing.T) {
+	t.Parallel()
+
+	var statusBuf bytes.Buffer
+
+	status := console.NewStatus(&statusBuf)
+	ctx := console.WithStatus(t.Context(), status)
+
+	fails := &mockStrategy{runFunc: func(ctx context.Context, _ *migration.Attempt) error {
+		console.StatusFromContext(ctx).Progress(40)
+
+		return errors.New("transfer broke")
+	}}
+	works := &mockStrategy{runFunc: func(context.Context, *migration.Attempt) error { return nil }}
+
+	migrator := Migrator{
+		getKubeClient: fakeClusterClientGetter(),
+		getStrategyMap: func([]string) (map[string]strategy.Strategy, error) {
+			return map[string]strategy.Strategy{"fails": fails, "works": works}, nil
+		},
+	}
+
+	req := buildMigrationRequestWithStrategies([]string{"fails", "works"}, true)
+	require.NoError(t, migrator.Run(ctx, req, slog.New(slog.DiscardHandler)))
+
+	out := statusBuf.String()
+	idxProgress := strings.Index(out, "progress=40:")
+	idxRetry := strings.LastIndex(out, "\x1b]9;4;3\x1b\\")
+
+	require.GreaterOrEqual(t, idxProgress, 0)
+	assert.Greater(t, idxRetry, idxProgress, "fallback strategy must reset progress back to working")
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/utkuozdemir/pv-migrate/internal/console"
 	"github.com/utkuozdemir/pv-migrate/internal/helm"
 	"github.com/utkuozdemir/pv-migrate/internal/k8s"
 	"github.com/utkuozdemir/pv-migrate/internal/migration"
@@ -87,6 +88,9 @@ func (m *Migrator) Run(ctx context.Context, request *migration.Request, logger *
 		}
 
 		logger.Info("🚁 Trying strategy", append([]any{"strategy", name}, strategy.Describe(name, request.Push)...)...)
+		console.StatusFromContext(ctx).Working(
+			fmt.Sprintf("Migrating %s -> %s (%s)", request.Source.Name, request.Dest.Name, name),
+		)
 
 		last := strategyIndex == len(strategies)-1
 		started := time.Now()

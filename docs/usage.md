@@ -40,6 +40,13 @@ Use `--no-cleanup` or `--no-cleanup-on-failure` when you want to inspect the gen
 Detached operations are not cleaned up automatically.
 Run `pv-migrate cleanup <id>` once the job is done.
 
+## Terminal integration
+
+When attached to an interactive terminal, long-running commands (`pv-migrate`, `backup`, `restore`, and `status --follow`) emit `OSC 7501` (Program Status Protocol) and `OSC 9;4` (tab and taskbar progress) escape sequences.
+Terminals that support either sequence show live progress indicators while running, and `OSC 7501` terminals also keep completion or failure status until focused.
+Terminals that only know the older `OSC 9` notification sequence may interpret `OSC 9;4` as notifications.
+Emission is turned off automatically when stderr is piped, in `--log-format json` mode, or when `TERM=dumb`.
+
 ## Where to go next
 
 - [PVC-to-PVC migration](migrate.md) if you are moving data between Kubernetes volumes.
