@@ -16,6 +16,8 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/schollz/progressbar/v3"
 	"golang.org/x/sync/errgroup"
+
+	"github.com/utkuozdemir/pv-migrate/internal/console"
 )
 
 const (
@@ -58,6 +60,7 @@ type Logger struct {
 	// What the parsed progress said last, with or without a bar.
 	transferred int64
 	parsed      bool
+	status      *console.Status
 }
 
 type LoggerOptions struct {
@@ -77,6 +80,7 @@ func NewLogger(options LoggerOptions) *Logger {
 
 //nolint:cyclop
 func (l *Logger) Start(ctx context.Context, logger *slog.Logger) error {
+	l.status = console.StatusFromContext(ctx)
 	retryDelay := logRetryInitialDelay
 
 	for {
@@ -144,6 +148,10 @@ func (l *Logger) Rendered() bool {
 // safe once the follower has stopped, and only meaningful once the bar drew
 // something.
 func (l *Logger) FinishBar(logger *slog.Logger) {
+	if l.parsed {
+		l.status.Progress(barMaximum)
+	}
+
 	if l.progressBar == nil || l.barFinished || l.barTransferred == 0 {
 		return
 	}
@@ -303,6 +311,11 @@ func (l *Logger) handleLine(
 	}
 
 	l.parsed = true
+
+	if progress.Transferred >= l.transferred {
+		l.status.Progress(min(progress.Percentage, barStreamedMaximum))
+	}
+
 	l.transferred = max(l.transferred, progress.Transferred)
 
 	if !l.options.ShowProgressBar {

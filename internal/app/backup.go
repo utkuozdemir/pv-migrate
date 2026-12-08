@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -86,7 +87,6 @@ func buildBackupCmd(logger **slog.Logger, imageTag, chartVersion string) (*cobra
 }
 
 func runBackup(cmd *cobra.Command, backup *pvmigrate.Backup, logger *slog.Logger) error {
-	ctx := cmd.Context()
 	backup.Writer = cmd.ErrOrStderr()
 	backup.Logger = logger
 	backup.StructuredLogs = structuredLogsRequested(cmd)
@@ -99,7 +99,12 @@ func runBackup(cmd *cobra.Command, backup *pvmigrate.Backup, logger *slog.Logger
 	applyBucketStorageEnvDefaults(&backup.AccessKey, &backup.SecretKey,
 		&backup.StorageAccount, &backup.StorageKey, &backup.GCSServiceAccountJSON)
 
-	return pvmigrate.RunBackup(ctx, *backup)
+	return runWithTerminalStatus(
+		cmd.Context(), backup.Writer, backup.StructuredLogs,
+		"Backing up "+backup.PVC.Name,
+		bucketDoneMsg("Backed up", "Detached backup of", backup.PVC.Name, backup.Detach),
+		func(ctx context.Context) error { return pvmigrate.RunBackup(ctx, *backup) },
+	)
 }
 
 func buildRestoreCmd(logger **slog.Logger, imageTag, chartVersion string) (*cobra.Command, error) {
@@ -150,7 +155,6 @@ func buildRestoreCmd(logger **slog.Logger, imageTag, chartVersion string) (*cobr
 }
 
 func runRestore(cmd *cobra.Command, restore *pvmigrate.Restore, logger *slog.Logger) error {
-	ctx := cmd.Context()
 	restore.Writer = cmd.ErrOrStderr()
 	restore.Logger = logger
 	restore.StructuredLogs = structuredLogsRequested(cmd)
@@ -163,7 +167,20 @@ func runRestore(cmd *cobra.Command, restore *pvmigrate.Restore, logger *slog.Log
 	applyBucketStorageEnvDefaults(&restore.AccessKey, &restore.SecretKey,
 		&restore.StorageAccount, &restore.StorageKey, &restore.GCSServiceAccountJSON)
 
-	return pvmigrate.RunRestore(ctx, *restore)
+	return runWithTerminalStatus(
+		cmd.Context(), restore.Writer, restore.StructuredLogs,
+		"Restoring "+restore.PVC.Name,
+		bucketDoneMsg("Restored", "Detached restore of", restore.PVC.Name, restore.Detach),
+		func(ctx context.Context) error { return pvmigrate.RunRestore(ctx, *restore) },
+	)
+}
+
+func bucketDoneMsg(doneVerb, detachVerb, pvcName string, detach bool) string {
+	if detach {
+		return detachVerb + " " + pvcName
+	}
+
+	return doneVerb + " " + pvcName
 }
 
 func readGCSServiceAccountFile(cmd *cobra.Command, target *string) error {

@@ -393,8 +393,6 @@ func colorOutputWanted(cmd *cobra.Command, writer io.Writer) bool {
 }
 
 func runMigration(cmd *cobra.Command, options *Options, writer io.Writer, logger *slog.Logger) error {
-	ctx := cmd.Context()
-
 	options.Migration.Strategies = util.ConvertStrings[pvmigrate.Strategy](options.strategies)
 	options.Migration.KeyAlgorithm = pvmigrate.KeyAlgorithm(options.keyAlgorithm)
 	options.Migration.Writer = writer
@@ -402,9 +400,56 @@ func runMigration(cmd *cobra.Command, options *Options, writer io.Writer, logger
 	options.Migration.StructuredLogs = options.LogFormat == logFormatJSON
 	options.Migration.ColorOutput = colorOutputWanted(cmd, writer)
 
+	workingMsg := fmt.Sprintf("Migrating %s -> %s", options.Migration.Source.Name, options.Migration.Dest.Name)
+	doneMsg := fmt.Sprintf("Migrated %s -> %s", options.Migration.Source.Name, options.Migration.Dest.Name)
+
+	if options.Migration.Detach {
+		doneMsg = fmt.Sprintf(
+			"Detached migration %s -> %s",
+			options.Migration.Source.Name,
+			options.Migration.Dest.Name,
+		)
+	}
+
 	// The public API already prefixes the error with "migration failed"; wrapping
 	// it again here only doubled the prefix in the one line the user reads.
-	return pvmigrate.Run(ctx, options.Migration)
+	return runWithTerminalStatus(
+		cmd.Context(), writer, options.Migration.StructuredLogs, workingMsg, doneMsg,
+		func(ctx context.Context) error {
+			return pvmigrate.Run(ctx, options.Migration)
+		},
+	)
+}
+
+func runWithTerminalStatus(
+	ctx context.Context, writer io.Writer, structuredLogs bool,
+	workingMsg, doneMsg string, run func(context.Context) error,
+) error {
+	status := newTerminalStatus(writer, structuredLogs)
+	ctx = console.WithStatus(ctx, status)
+
+	if status != nil {
+		// Clear progress immediately on cancellation so a second Ctrl-C during
+		// cleanup does not strand a stale bar in the terminal.
+		stop := context.AfterFunc(ctx, status.Idle)
+		defer stop()
+	}
+
+	status.Working(workingMsg)
+
+	err := run(ctx)
+	status.Finish(ctx, err, doneMsg)
+
+	return err
+}
+
+func newTerminalStatus(writer io.Writer, structuredLogs bool) *console.Status {
+	file, ok := writer.(*os.File)
+	if !ok || !console.StatusEnabled(isatty.IsTerminal(file.Fd()), structuredLogs) {
+		return nil
+	}
+
+	return console.NewStatus(writer)
 }
 
 func buildLogger(logLevel, logFormat string, writer io.Writer, isATTY bool) (*slog.Logger, error) {
