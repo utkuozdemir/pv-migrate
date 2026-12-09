@@ -198,7 +198,9 @@ func TestBuiltCommandArgvThroughShell(t *testing.T) {
 
 			// The -e value is one argument too, so ssh and its options do not leak
 			// into rsync's own argument list.
-			assert.Contains(t, argv, "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "+
+			assert.Contains(t, argv, "ssh -o StrictHostKeyChecking=yes "+
+				"-o UserKnownHostsFile=/tmp/known_hosts "+
+				"-o GlobalKnownHostsFile=/dev/null -o HostKeyAlias=pv-migrate-sshd "+
 				"-o ConnectTimeout=5 -o ServerAliveInterval=10 -o ServerAliveCountMax=3")
 		})
 	}

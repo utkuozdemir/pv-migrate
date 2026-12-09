@@ -68,6 +68,8 @@ pv-migrate \
   --dest new-pvc
 ```
 
+Custom data mover images need OpenSSH 10.6 or newer for the default `mldsa44-ed25519` key algorithm, and older images work with `--ssh-key-algorithm rsa` or `ed25519`.
+
 The chart creates an allow-all network policy for each of its own pods, so a migration works in a namespace isolated with Kubernetes network policies without extra flags.
 A deny rule in a CNI's own policy type, e.g., a Cilium or Calico deny, still applies.
 When the account is not allowed to create network policies, they are skipped with a warning.

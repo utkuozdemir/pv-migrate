@@ -21,6 +21,7 @@ import (
 	"github.com/utkuozdemir/pv-migrate/internal/pvc"
 	"github.com/utkuozdemir/pv-migrate/internal/rsync"
 	rsyncprogress "github.com/utkuozdemir/pv-migrate/internal/rsync/progress"
+	"github.com/utkuozdemir/pv-migrate/internal/ssh"
 )
 
 const portForwardTimeout = 30 * time.Second
@@ -40,7 +41,7 @@ func (r *Local) Run(ctx context.Context, attempt *migration.Attempt, logger *slo
 			"🔶 The rsync.* Helm values have no effect, the local strategy runs no rsync job")
 	}
 
-	publicKey, privateKey, privateKeyMountPath, err := generateSSHKeys(req.KeyAlgorithm, logger)
+	keys, err := prepareLocalKeys(req.KeyAlgorithm, logger)
 	if err != nil {
 		return err
 	}
@@ -49,13 +50,15 @@ func (r *Local) Run(ctx context.Context, attempt *migration.Attempt, logger *slo
 	destReleaseName := attempt.HelmReleaseNamePrefix + "-dest"
 	attempt.ReleaseNames = []string{srcReleaseName, destReleaseName}
 
-	if err = installLocalOnSource(
-		ctx, attempt, srcReleaseName, publicKey, privateKey, privateKeyMountPath, logger,
+	if err = installHelmChart(
+		ctx, attempt, mig.SourceInfo, srcReleaseName, buildLocalSourceValues(mig, keys), logger,
 	); err != nil {
 		return fmt.Errorf("failed to install on source: %w", err)
 	}
 
-	if err = installLocalOnDest(ctx, attempt, destReleaseName, publicKey, logger); err != nil {
+	if err = installHelmChart(
+		ctx, attempt, mig.DestInfo, destReleaseName, buildLocalDestValues(mig, keys), logger,
+	); err != nil {
 		return fmt.Errorf("failed to install on dest: %w", err)
 	}
 
@@ -69,14 +72,39 @@ func (r *Local) Run(ctx context.Context, attempt *migration.Attempt, logger *slo
 		return fmt.Errorf("failed to get dest sshd pod: %w", err)
 	}
 
-	return runLocalMigration(ctx, attempt, mig, privateKey, srcPod, destPod, sshPort(mig.Request), logger)
+	return runLocalMigration(ctx, attempt, mig, keys, srcPod, destPod, sshPort(mig.Request), logger)
+}
+
+type localKeys struct {
+	sshKeys
+
+	hostCallback gossh.HostKeyCallback
+	hostAlgos    []string
+}
+
+func prepareLocalKeys(keyAlgorithm string, logger *slog.Logger) (localKeys, error) {
+	keys, err := generateSSHKeys(keyAlgorithm, logger)
+	if err != nil {
+		return localKeys{}, err
+	}
+
+	hostCallback, hostAlgos, err := ssh.FixedHostKeyCallback(keys.hostPub)
+	if err != nil {
+		return localKeys{}, fmt.Errorf("failed to parse sshd host public key: %w", err)
+	}
+
+	return localKeys{
+		sshKeys:      keys,
+		hostCallback: hostCallback,
+		hostAlgos:    hostAlgos,
+	}, nil
 }
 
 func runLocalMigration(
 	ctx context.Context,
 	attempt *migration.Attempt,
 	mig *migration.Migration,
-	privateKey string,
+	keys localKeys,
 	srcPod, destPod *corev1.Pod,
 	containerSSHPort int,
 	logger *slog.Logger,
@@ -119,7 +147,7 @@ func runLocalMigration(
 	eg.Go(func() error {
 		defer fwdCancel()
 
-		return waitAndRunRsync(ctx, attempt, privateKey, srcPortCh, destPortCh, logger)
+		return waitAndRunRsync(ctx, attempt, keys, srcPortCh, destPortCh, logger)
 	})
 
 	return eg.Wait() //nolint:wrapcheck
@@ -133,7 +161,7 @@ func hasHelmOverrides(req *migration.Request) bool {
 func waitAndRunRsync(
 	ctx context.Context,
 	attempt *migration.Attempt,
-	privateKey string,
+	keys localKeys,
 	srcPortCh, destPortCh <-chan int,
 	logger *slog.Logger,
 ) error {
@@ -162,25 +190,26 @@ func waitAndRunRsync(
 	narrate.Detail(logger, 1).Info("🔗 rsync runs in the source pod and reaches the destination through this machine",
 		"tunnel_port", attempt.Migration.Request.SSHReverseTunnelPort)
 
-	return runRsyncOverSSH(ctx, attempt, privateKey, srcFwdPort, destFwdPort, logger)
+	return runRsyncOverSSH(ctx, attempt, keys, srcFwdPort, destFwdPort, logger)
 }
 
 func runRsyncOverSSH(
 	ctx context.Context,
 	attempt *migration.Attempt,
-	privateKey string,
+	keys localKeys,
 	srcFwdPort, destFwdPort int,
 	logger *slog.Logger,
 ) error {
-	signer, err := gossh.ParsePrivateKey([]byte(privateKey))
+	signer, err := gossh.ParsePrivateKey([]byte(keys.userPriv))
 	if err != nil {
 		return fmt.Errorf("failed to parse private key: %w", err)
 	}
 
 	sshConfig := &gossh.ClientConfig{
-		User:            sshUser(attempt.Migration.Request),
-		Auth:            []gossh.AuthMethod{gossh.PublicKeys(signer)},
-		HostKeyCallback: gossh.InsecureIgnoreHostKey(), //nolint:gosec
+		User:              sshUser(attempt.Migration.Request),
+		Auth:              []gossh.AuthMethod{gossh.PublicKeys(signer)},
+		HostKeyCallback:   keys.hostCallback,
+		HostKeyAlgorithms: keys.hostAlgos,
 	}
 
 	sshClient, err := gossh.Dial("tcp", fmt.Sprintf("localhost:%d", srcFwdPort), sshConfig)
@@ -522,37 +551,26 @@ func getSshdPodForHelmRelease(
 	return pod, nil
 }
 
-func installLocalOnSource(
-	ctx context.Context,
-	attempt *migration.Attempt,
-	releaseName, publicKey, privateKey, privateKeyMountPath string,
-	logger *slog.Logger,
-) error {
-	mig := attempt.Migration
+func buildLocalSourceValues(mig *migration.Migration, keys localKeys) map[string]any {
 	side := componentSide{
 		info:      mig.SourceInfo,
 		mountPath: srcMountPath,
 		readOnly:  !mig.Request.SourceMountReadWrite,
 	}
 
-	sshdVals := buildSshdHelmValues(side, publicKey)
+	sshdVals := buildSshdHelmValues(side, keys.sshKeys)
 	sshdVals["privateKeyMount"] = true
-	sshdVals["privateKey"] = privateKey
-	sshdVals["privateKeyMountPath"] = privateKeyMountPath
+	sshdVals["privateKey"] = keys.userPriv
+	sshdVals["privateKeyMountPath"] = keys.userPrivPath
+	sshdVals["knownHosts"] = keys.knownHosts
 
-	return installHelmChart(ctx, attempt, mig.SourceInfo, releaseName, map[string]any{sshdComponent: sshdVals}, logger)
+	return map[string]any{sshdComponent: sshdVals}
 }
 
-func installLocalOnDest(
-	ctx context.Context, attempt *migration.Attempt, releaseName, publicKey string, logger *slog.Logger,
-) error {
-	mig := attempt.Migration
+func buildLocalDestValues(mig *migration.Migration, keys localKeys) map[string]any {
 	side := componentSide{info: mig.DestInfo, mountPath: destMountPath}
 
-	return installHelmChart(
-		ctx, attempt, mig.DestInfo, releaseName,
-		map[string]any{sshdComponent: buildSshdHelmValues(side, publicKey)}, logger,
-	)
+	return map[string]any{sshdComponent: buildSshdHelmValues(side, keys.sshKeys)}
 }
 
 func logClose(c io.Closer, logger *slog.Logger, msg string) {

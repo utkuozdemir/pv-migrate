@@ -66,15 +66,37 @@ func (t topology) releaseNames(prefix string) [2]string {
 	return [2]string{prefix + "-src", prefix + "-dest"}
 }
 
-func generateSSHKeys(keyAlgorithm string, logger *slog.Logger) (string, string, string, error) {
-	publicKey, privateKey, err := ssh.CreateSSHKeyPair(keyAlgorithm)
+// sshKeys holds the per-attempt user and host key material shared between sshd and rsync.
+type sshKeys struct {
+	userPub      string
+	userPriv     string
+	userPrivPath string
+	hostPub      string
+	hostPriv     string
+	knownHosts   string
+}
+
+func generateSSHKeys(keyAlgorithm string, logger *slog.Logger) (sshKeys, error) {
+	userPub, userPriv, err := ssh.CreateSSHKeyPair(keyAlgorithm)
 	if err != nil {
-		return "", "", "", fmt.Errorf("failed to create ssh key pair: %w", err)
+		return sshKeys{}, fmt.Errorf("failed to create ssh key pair: %w", err)
 	}
 
 	narrate.Detail(logger, 1).Info("🔑 Generated SSH key pair", "algorithm", keyAlgorithm)
 
-	return publicKey, privateKey, "/tmp/id_" + keyAlgorithm, nil
+	hostPub, hostPriv, err := ssh.CreateSSHKeyPair(keyAlgorithm)
+	if err != nil {
+		return sshKeys{}, fmt.Errorf("failed to create ssh host key pair: %w", err)
+	}
+
+	return sshKeys{
+		userPub:      userPub,
+		userPriv:     userPriv,
+		userPrivPath: "/tmp/" + ssh.IdentityFilename(keyAlgorithm),
+		hostPub:      hostPub,
+		hostPriv:     hostPriv,
+		knownHosts:   ssh.FormatKnownHostsEntry(rsync.HostKeyAlias, hostPub),
+	}, nil
 }
 
 type resolveTargetFunc func(ctx context.Context, attempt *migration.Attempt,
@@ -92,7 +114,7 @@ func runTwoReleaseStrategy(
 	mig := attempt.Migration
 	topo := resolveTopology(mig)
 
-	publicKey, privateKey, privateKeyMountPath, err := generateSSHKeys(mig.Request.KeyAlgorithm, logger)
+	keys, err := generateSSHKeys(mig.Request.KeyAlgorithm, logger)
 	if err != nil {
 		return err
 	}
@@ -101,7 +123,7 @@ func runTwoReleaseStrategy(
 	sshdRelease, rsyncRelease := releases[0], releases[1]
 	attempt.ReleaseNames = releases[:]
 
-	if err = installSshd(ctx, attempt, topo, sshdRelease, publicKey, serviceType, logger); err != nil {
+	if err = installSshd(ctx, attempt, topo, sshdRelease, keys, serviceType, logger); err != nil {
 		return fmt.Errorf("failed to install sshd: %w", err)
 	}
 
@@ -115,7 +137,7 @@ func runTwoReleaseStrategy(
 		sshTargetHost = formatSSHTargetHost(mig.Request.DestHostOverride)
 	}
 
-	if err = installRsyncJob(ctx, attempt, topo, rsyncRelease, privateKey, privateKeyMountPath,
+	if err = installRsyncJob(ctx, attempt, topo, rsyncRelease, keys,
 		sshTargetHost, target.port, logger); err != nil {
 		return fmt.Errorf("failed to install rsync job: %w", err)
 	}
@@ -168,11 +190,12 @@ func (s componentSide) affinityHelmValues() map[string]any {
 	return s.info.AffinityHelmValues
 }
 
-func buildSshdHelmValues(side componentSide, publicKey string) map[string]any {
+func buildSshdHelmValues(side componentSide, keys sshKeys) map[string]any {
 	return map[string]any{
 		keyEnabled:   true,
 		keyNamespace: side.info.Claim.Namespace,
-		keyPublicKey: publicKey,
+		keyPublicKey: keys.userPub,
+		"hostKey":    keys.hostPriv,
 		keyPVCMounts: []map[string]any{
 			{
 				keyName:      side.info.Claim.Name,
@@ -184,13 +207,14 @@ func buildSshdHelmValues(side componentSide, publicKey string) map[string]any {
 	}
 }
 
-func buildRsyncHelmValues(side componentSide, rsyncCmd, privateKey, privateKeyMountPath string) map[string]any {
+func buildRsyncHelmValues(side componentSide, rsyncCmd string, keys sshKeys) map[string]any {
 	return map[string]any{
 		keyEnabled:            true,
 		keyNamespace:          side.info.Claim.Namespace,
 		"privateKeyMount":     true,
-		"privateKey":          privateKey,
-		"privateKeyMountPath": privateKeyMountPath,
+		"privateKey":          keys.userPriv,
+		"privateKeyMountPath": keys.userPrivPath,
+		"knownHosts":          keys.knownHosts,
 		keyPVCMounts: []map[string]any{
 			{
 				keyName:      side.info.Claim.Name,
@@ -207,47 +231,63 @@ func installSshd(
 	ctx context.Context,
 	attempt *migration.Attempt,
 	topo topology,
-	releaseName, publicKey, serviceType string,
+	releaseName string,
+	keys sshKeys,
+	serviceType string,
 	logger *slog.Logger,
 ) error {
 	return installHelmChart(ctx, attempt, topo.sshd.info, releaseName,
-		sshdReleaseValues(topo.sshd, publicKey, serviceType), logger)
+		sshdReleaseValues(topo.sshd, keys, serviceType), logger)
 }
 
 // sshdReleaseValues builds the values of an sshd release whose Service has the
 // given type. The type is what decides whether Helm waits for the release, see
 // installsLoadBalancer.
-func sshdReleaseValues(side componentSide, publicKey, serviceType string) map[string]any {
-	sshdVals := buildSshdHelmValues(side, publicKey)
+func sshdReleaseValues(side componentSide, keys sshKeys, serviceType string) map[string]any {
+	sshdVals := buildSshdHelmValues(side, keys)
 	sshdVals["service"] = map[string]any{"type": serviceType}
 
 	return map[string]any{sshdComponent: sshdVals}
 }
 
-func installRsyncJob(
-	ctx context.Context,
-	attempt *migration.Attempt,
+func rsyncReleaseValues(
+	req *migration.Request,
 	topo topology,
-	releaseName, privateKey, privateKeyMountPath, sshHost string,
+	keys sshKeys,
+	sshHost string,
 	sshPort int,
-	logger *slog.Logger,
-) error {
-	mig := attempt.Migration
-
-	rsyncCmdStr, err := buildRsyncCmdString(mig.Request, topo.push, sshHost, sshPort)
+) (map[string]any, error) {
+	rsyncCmdStr, err := buildRsyncCmdString(req, topo.push, sshHost, sshPort)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	rsyncVals := buildRsyncHelmValues(topo.rsync, rsyncCmdStr, privateKey, privateKeyMountPath)
+	rsyncVals := buildRsyncHelmValues(topo.rsync, rsyncCmdStr, keys)
 	rsyncVals["sshRemoteHost"] = sshHost
 
 	if sshPort != 0 {
 		rsyncVals["sshRemotePort"] = sshPort
 	}
 
-	if err = installHelmChart(
-		ctx, attempt, topo.rsync.info, releaseName, map[string]any{rsyncComponent: rsyncVals}, logger); err != nil {
+	return map[string]any{rsyncComponent: rsyncVals}, nil
+}
+
+func installRsyncJob(
+	ctx context.Context,
+	attempt *migration.Attempt,
+	topo topology,
+	releaseName string,
+	keys sshKeys,
+	sshHost string,
+	sshPort int,
+	logger *slog.Logger,
+) error {
+	vals, err := rsyncReleaseValues(attempt.Migration.Request, topo, keys, sshHost, sshPort)
+	if err != nil {
+		return err
+	}
+
+	if err = installHelmChart(ctx, attempt, topo.rsync.info, releaseName, vals, logger); err != nil {
 		return err
 	}
 

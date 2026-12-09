@@ -70,6 +70,7 @@ The helm chart of pv-migrate
 | rsync.imagePullSecrets | list | `[]` | Rsync image pull secrets |
 | rsync.jobAnnotations | object | `{}` | Rsync job annotations |
 | rsync.jobLabels | object | `{}` | Rsync job labels |
+| rsync.knownHosts | string | `""` | The known_hosts file content |
 | rsync.maxRetries | int | `10` | Number of retries to run rsync command |
 | rsync.namespace | string | `""` | Namespace to run Rsync pod in |
 | rsync.networkPolicy.enabled | bool | `true` | Create an allow-all network policy for the Rsync pod, so that it works in a default-deny namespace. pv-migrate turns this off on its own when it is not allowed to create network policies |
@@ -80,7 +81,7 @@ The helm chart of pv-migrate
 | rsync.podSecurityContext | object | `{}` | Rsync pod security context |
 | rsync.privateKey | string | `""` | The private key content |
 | rsync.privateKeyMount | bool | `false` | Mount a private key into the Rsync pod |
-| rsync.privateKeyMountPath | string | `"/tmp/id_ed25519"` | The path to mount the private key |
+| rsync.privateKeyMountPath | string | `"/tmp/id_mldsa44_ed25519"` | The path to mount the private key |
 | rsync.pvcMounts | list | `[]` | PVC mounts into the Rsync pod. For examples, see [values.yaml](values.yaml) |
 | rsync.resources | object | `{}` | Rsync pod resources |
 | rsync.restartPolicy | string | `"Never"` |  |
@@ -96,10 +97,12 @@ The helm chart of pv-migrate
 | sshd.deploymentAnnotations | object | `{}` | SSHD deployment annotations |
 | sshd.deploymentLabels | object | `{}` | SSHD deployment labels |
 | sshd.enabled | bool | `false` | Enable SSHD server deployment |
+| sshd.hostKey | string | `""` | The host private key content |
 | sshd.image.pullPolicy | string | `"IfNotPresent"` | SSHD image pull policy |
 | sshd.image.repository | string | `"docker.io/utkuozdemir/pv-migrate-sshd"` | SSHD image repository |
 | sshd.image.tag | string | `"latest"` | SSHD image tag (overridden at runtime by pv-migrate to match the CLI version) |
 | sshd.imagePullSecrets | list | `[]` | SSHD image pull secrets |
+| sshd.knownHosts | string | `""` | The known_hosts file content (used by the local strategy) |
 | sshd.namespace | string | `""` | Namespace to run SSHD pod in |
 | sshd.networkPolicy.enabled | bool | `true` | Create an allow-all network policy for the SSHD pod, so that it works in a default-deny namespace. pv-migrate turns this off on its own when it is not allowed to create network policies |
 | sshd.nodeName | string | `""` | The node name to schedule SSHD pod on |
@@ -109,7 +112,7 @@ The helm chart of pv-migrate
 | sshd.podSecurityContext | object | `{}` | SSHD pod security context |
 | sshd.privateKey | string | `""` | The private key content |
 | sshd.privateKeyMount | bool | `false` | Mount a private key into the SSHD pod |
-| sshd.privateKeyMountPath | string | `"/tmp/id_ed25519"` | The path to mount the private key |
+| sshd.privateKeyMountPath | string | `"/tmp/id_mldsa44_ed25519"` | The path to mount the private key |
 | sshd.publicKey | string | `""` | The public key content |
 | sshd.publicKeyMount | bool | `true` | Mount a public key into the SSHD pod |
 | sshd.publicKeyMountPath | string | `"/root/.ssh/authorized_keys"` | The path to mount the public key |

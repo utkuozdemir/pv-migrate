@@ -163,7 +163,12 @@ func TestMigrate(t *testing.T) {
 	t.Run("RSA", func(t *testing.T) {
 		t.Parallel()
 		te := setupDiffNS(t, si)
-		testRSA(t, te)
+		testKeyAlgorithm(t, te, "rsa")
+	})
+	t.Run("Ed25519", func(t *testing.T) {
+		t.Parallel()
+		te := setupDiffNS(t, si)
+		testKeyAlgorithm(t, te, "ed25519")
 	})
 	t.Run("DifferentCluster", func(t *testing.T) {
 		t.Parallel()
@@ -573,15 +578,15 @@ func testLoadBalancerDestHostOverride(t *testing.T, te *testEnv) {
 	require.NoError(t, err)
 }
 
-//nolint:dupl,thelper
-func testRSA(t *testing.T, te *testEnv) {
+//nolint:thelper
+func testKeyAlgorithm(t *testing.T, te *testEnv, algorithm string) {
 	ctx := t.Context()
 
 	_, err := execInPod(ctx, te.destCli, te.destNS, "dest", generateExtraDataShellCommand)
 	require.NoError(t, err)
 
-	cmd := fmt.Sprintf("%s -a rsa -i -n %s -N %s --source source --dest dest",
-		defaultHelmArgs(t), te.sourceNS, te.destNS)
+	cmd := fmt.Sprintf("%s -a %s -i -n %s -N %s --source source --dest dest",
+		defaultHelmArgs(t), algorithm, te.sourceNS, te.destNS)
 	require.NoError(t, runCliApp(ctx, t, cmd))
 
 	stdout, err := execInPod(ctx, te.destCli, te.destNS, "dest", printDataUIDGIDContentShellCommand)

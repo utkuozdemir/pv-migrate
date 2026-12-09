@@ -9,6 +9,13 @@ import (
 	"github.com/utkuozdemir/pv-migrate/internal/shell"
 )
 
+const (
+	// HostKeyAlias names the pinned host entry shared by every SSH migration.
+	HostKeyAlias = "pv-migrate-sshd"
+	// KnownHostsPath is where the chart mounts the pinned sshd host public key.
+	KnownHostsPath = "/tmp/known_hosts"
+)
+
 type Cmd struct {
 	Port        int
 	NoChown     bool
@@ -80,8 +87,10 @@ func (c *Cmd) args() []string {
 func (c *Cmd) sshArgs() []string {
 	args := []string{
 		"ssh",
-		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=/dev/null",
+		"-o", "StrictHostKeyChecking=yes",
+		"-o", "UserKnownHostsFile=" + KnownHostsPath,
+		"-o", "GlobalKnownHostsFile=/dev/null",
+		"-o", "HostKeyAlias=" + HostKeyAlias,
 		"-o", "ConnectTimeout=5",
 		// ServerAliveInterval/CountMax prevent intermediate load balancers and proxies
 		// from dropping idle SSH connections during long file-list-building phases.

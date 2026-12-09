@@ -3,12 +3,14 @@ package strategy
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/neilotoole/slogt/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	gossh "golang.org/x/crypto/ssh"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientfeatures "k8s.io/client-go/features"
@@ -19,6 +21,8 @@ import (
 	"github.com/utkuozdemir/pv-migrate/internal/k8s"
 	"github.com/utkuozdemir/pv-migrate/internal/migration"
 	"github.com/utkuozdemir/pv-migrate/internal/pvc"
+	"github.com/utkuozdemir/pv-migrate/internal/rsync"
+	"github.com/utkuozdemir/pv-migrate/internal/ssh"
 )
 
 func TestFormatSSHTargetHost(t *testing.T) {
@@ -199,14 +203,15 @@ func TestInstallsLoadBalancer(t *testing.T) {
 
 	info := &pvc.Info{Claim: &corev1.PersistentVolumeClaim{Namespace: "ns", Name: "pvc"}}
 	side := componentSide{info: info, mountPath: srcMountPath, readOnly: true}
+	keys := sshKeys{userPub: "ssh-ed25519 AAAA", hostPriv: "host-priv"}
 
-	assert.True(t, installsLoadBalancer(sshdReleaseValues(side, "ssh-ed25519 AAAA", "LoadBalancer")))
-	assert.False(t, installsLoadBalancer(sshdReleaseValues(side, "ssh-ed25519 AAAA", "NodePort")))
-	assert.False(t, installsLoadBalancer(sshdReleaseValues(side, "ssh-ed25519 AAAA", "ClusterIP")))
-	assert.False(t, installsLoadBalancer(map[string]any{sshdComponent: buildSshdHelmValues(side, "key")}),
+	assert.True(t, installsLoadBalancer(sshdReleaseValues(side, keys, "LoadBalancer")))
+	assert.False(t, installsLoadBalancer(sshdReleaseValues(side, keys, "NodePort")))
+	assert.False(t, installsLoadBalancer(sshdReleaseValues(side, keys, "ClusterIP")))
+	assert.False(t, installsLoadBalancer(map[string]any{sshdComponent: buildSshdHelmValues(side, keys)}),
 		"no service section means no load balancer")
 
-	disabled := sshdReleaseValues(side, "ssh-ed25519 AAAA", "LoadBalancer")
+	disabled := sshdReleaseValues(side, keys, "LoadBalancer")
 	disabled[sshdComponent].(map[string]any)[keyEnabled] = false //nolint:forcetypeassert
 	assert.False(t, installsLoadBalancer(disabled),
 		"a release without sshd renders no Service, whatever the user's values say about its type")
@@ -215,4 +220,47 @@ func TestInstallsLoadBalancer(t *testing.T) {
 		"sshd":  map[string]any{"service": map[string]any{"type": "LoadBalancer"}},
 	}), "a user value for the sshd Service type on a release without sshd changes nothing")
 	assert.False(t, installsLoadBalancer(map[string]any{}))
+}
+
+func TestTwoReleaseValuesPinDistinctHostKey(t *testing.T) {
+	t.Parallel()
+
+	keys, err := generateSSHKeys("mldsa44-ed25519", slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+
+	topo := topology{
+		sshd:  componentSide{info: pvcInfoForTest("ns1", "src"), mountPath: srcMountPath, readOnly: true},
+		rsync: componentSide{info: pvcInfoForTest("ns2", "dst"), mountPath: destMountPath},
+	}
+
+	req := &migration.Request{
+		KeyAlgorithm: "mldsa44-ed25519",
+		Source:       migration.PVCInfo{Path: "/source/"},
+		Dest:         migration.PVCInfo{Path: "/dest/"},
+	}
+
+	sshdRelease := sshdReleaseValues(topo.sshd, keys, "LoadBalancer")
+	rsyncRelease, err := rsyncReleaseValues(req, topo, keys, "10.0.0.1", 2222)
+	require.NoError(t, err)
+
+	sshdVals := sshdRelease[sshdComponent].(map[string]any)    //nolint:forcetypeassert
+	rsyncVals := rsyncRelease[rsyncComponent].(map[string]any) //nolint:forcetypeassert
+
+	hostPriv, ok := sshdVals["hostKey"].(string)
+	require.True(t, ok)
+	assert.NotEmpty(t, hostPriv)
+	assert.NotEqual(t, rsyncVals["privateKey"], hostPriv, "host key must be distinct from user key")
+
+	hostSigner, err := gossh.ParsePrivateKey([]byte(hostPriv))
+	require.NoError(t, err)
+
+	wantKnownHosts := ssh.FormatKnownHostsEntry(
+		rsync.HostKeyAlias,
+		string(gossh.MarshalAuthorizedKey(hostSigner.PublicKey())),
+	)
+
+	assert.Equal(t, "/tmp/id_mldsa44_ed25519", rsyncVals["privateKeyMountPath"])
+	assert.Equal(t, wantKnownHosts, rsyncVals["knownHosts"])
+	assert.Equal(t, "10.0.0.1", rsyncVals["sshRemoteHost"])
+	assert.Equal(t, 2222, rsyncVals["sshRemotePort"])
 }

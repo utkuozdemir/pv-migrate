@@ -242,15 +242,17 @@ func realisticClusterIPBase() map[string]any {
 			"namespace":           "dest-ns",
 			"privateKeyMount":     true,
 			"privateKey":          "-----BEGIN OPENSSH PRIVATE KEY-----\nfake\n-----END OPENSSH PRIVATE KEY-----",
-			"privateKeyMountPath": "/tmp/id_ed25519",
+			"privateKeyMountPath": "/tmp/id_mldsa44_ed25519",
+			"knownHosts":          "pv-migrate-sshd ssh-mldsa44-ed25519 AAAA...\n",
 			"pvcMounts":           []map[string]any{{"name": "dest-pvc", "mountPath": "/dest"}},
-			"command":             "rsync -avzs -e 'ssh -o StrictHostKeyChecking=no' /source/ sshd-host:/dest/",
+			"command":             "rsync -avzs -e 'ssh -o StrictHostKeyChecking=yes' /source/ sshd-host:/dest/",
 			"affinity":            map[string]any{},
 		},
 		"sshd": map[string]any{
 			"enabled":   true,
 			"namespace": "source-ns",
-			"publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...",
+			"publicKey": "ssh-mldsa44-ed25519 AAAA...",
+			"hostKey":   "-----BEGIN OPENSSH PRIVATE KEY-----\nhost\n-----END OPENSSH PRIVATE KEY-----",
 			"pvcMounts": []map[string]any{{"name": "source-pvc", "mountPath": "/source", "readOnly": true}},
 			"affinity":  map[string]any{},
 		},
@@ -271,7 +273,7 @@ func TestGetMergedHelmValues_RealisticRsyncValues(t *testing.T) {
 	assert.Equal(t, true, gotRsync["enabled"])
 	assert.Equal(t, "dest-ns", gotRsync["namespace"])
 	assert.Equal(t, true, gotRsync["privateKeyMount"])
-	assert.Equal(t, "/tmp/id_ed25519", gotRsync["privateKeyMountPath"])
+	assert.Equal(t, "/tmp/id_mldsa44_ed25519", gotRsync["privateKeyMountPath"])
 
 	rsyncImage, ok := gotRsync["image"].(map[string]any)
 	require.True(t, ok, "rsync.image should be a map[string]any")
@@ -292,7 +294,7 @@ func TestGetMergedHelmValues_RealisticSSHDValues(t *testing.T) {
 
 	assert.Equal(t, true, gotSSHD["enabled"])
 	assert.Equal(t, "source-ns", gotSSHD["namespace"])
-	assert.Equal(t, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...", gotSSHD["publicKey"])
+	assert.Equal(t, "ssh-mldsa44-ed25519 AAAA...", gotSSHD["publicKey"])
 
 	sshdImage, ok := gotSSHD["image"].(map[string]any)
 	require.True(t, ok, "sshd.image should be a map[string]any")
