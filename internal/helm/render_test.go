@@ -11,9 +11,13 @@ import (
 	"helm.sh/helm/v4/pkg/chart/common"
 	commonutil "helm.sh/helm/v4/pkg/chart/common/util"
 	"helm.sh/helm/v4/pkg/engine"
+	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 
 	"github.com/utkuozdemir/pv-migrate/internal/helm"
+	"github.com/utkuozdemir/pv-migrate/internal/rsync"
 )
 
 // The Job templates put a command string inside a YAML block scalar and run it
@@ -197,7 +201,7 @@ func TestNetworkPolicyFollowsItsComponent(t *testing.T) {
 		},
 		{
 			name:         "sshd only",
-			values:       component("sshd", map[string]any{"publicKey": "ssh-ed25519 AAAA"}),
+			values:       component("sshd", map[string]any{"publicKey": "ssh-ed25519 AAAA", "hostKey": "HOST-KEY"}),
 			wantPolicies: []string{"sshd"},
 		},
 		{
@@ -256,6 +260,7 @@ func TestNodePortPinAppliesToLoadBalancerService(t *testing.T) {
 			"enabled":   true,
 			"namespace": "default",
 			"publicKey": "ssh-ed25519 AAAA",
+			"hostKey":   "HOST-KEY",
 			"pvcMounts": []any{map[string]any{"name": "pvc", "mountPath": "/source"}},
 			"service":   map[string]any{"type": "LoadBalancer", "nodePort": 30555},
 		},
@@ -280,6 +285,7 @@ func TestResourceNamesDeriveFromTheReleaseName(t *testing.T) {
 			"enabled":   true,
 			"namespace": "default",
 			"publicKey": "ssh-ed25519 AAAA",
+			"hostKey":   "HOST-KEY",
 			"pvcMounts": []any{map[string]any{"name": "pvc", "mountPath": "/source"}},
 		},
 		"rsync": map[string]any{
@@ -314,12 +320,13 @@ func TestSshdScriptExecsDaemon(t *testing.T) {
 	}{
 		{
 			name:  "public key only",
-			extra: map[string]any{"publicKey": "ssh-ed25519 AAAA"},
+			extra: map[string]any{"publicKey": "ssh-ed25519 AAAA", "hostKey": "HOST-KEY"},
 		},
 		{
 			name: "with private key mount",
 			extra: map[string]any{
 				"publicKey":       "ssh-ed25519 AAAA",
+				"hostKey":         "HOST-KEY",
 				"privateKeyMount": true,
 				"privateKey":      "PRIVATE",
 			},
@@ -335,4 +342,84 @@ func TestSshdScriptExecsDaemon(t *testing.T) {
 			assert.True(t, strings.HasPrefix(lastLine, "exec /usr/sbin/sshd "), "got %q", lastLine)
 		})
 	}
+}
+
+func TestSshdHostKeyAndKnownHostsRendering(t *testing.T) {
+	t.Parallel()
+
+	t.Run("sshd copies hostKey and mounts knownHosts at KnownHostsPath", func(t *testing.T) {
+		t.Parallel()
+
+		rendered := render(t, component("sshd", map[string]any{
+			"publicKey":  "ssh-mldsa44-ed25519 AAAA",
+			"hostKey":    "HOST-KEY-PEM",
+			"knownHosts": "pv-migrate-sshd ssh-mldsa44-ed25519 BBBB\n",
+		}))
+
+		script := containerScript(t, rendered, "sshd")
+		assert.NotContains(t, script, "ssh-keygen")
+		assert.Contains(t, script, "cp /tmp/ssh_host_key_secret /tmp/ssh_host_key")
+		assert.Contains(t, script, "chmod 400 /tmp/ssh_host_key")
+		assert.Contains(t, script, "-o HostKey=/tmp/ssh_host_key")
+
+		secret := rendered["pv-migrate/templates/sshd/secret.yaml"]
+		assert.Contains(t, secret, "hostKey:")
+		assert.Contains(t, secret, "knownHosts:")
+
+		var dep appsv1.Deployment
+		require.NoError(t, yaml.Unmarshal([]byte(rendered["pv-migrate/templates/sshd/deployment.yaml"]), &dep))
+		assertVolumeMountPath(t, dep.Spec.Template.Spec.Containers[0].VolumeMounts, "knownHosts", rsync.KnownHostsPath)
+		assertVolumeMountPath(
+			t,
+			dep.Spec.Template.Spec.Containers[0].VolumeMounts,
+			"hostKey",
+			"/tmp/ssh_host_key_secret",
+		)
+	})
+
+	t.Run("sshd requires hostKey", func(t *testing.T) {
+		t.Parallel()
+
+		loaded, err := helm.LoadChart("")
+		require.NoError(t, err)
+
+		values, err := commonutil.ToRenderValues(loaded, component("sshd", map[string]any{
+			"publicKey": "ssh-mldsa44-ed25519 AAAA",
+		}), releaseOptions(), nil)
+		require.NoError(t, err)
+
+		_, err = engine.Render(loaded, values)
+		require.ErrorContains(t, err, "sshd.hostKey is required!")
+	})
+}
+
+func TestRsyncKnownHostsRendering(t *testing.T) {
+	t.Parallel()
+
+	rendered := render(t, component("rsync", map[string]any{
+		"command":    "rsync -a '/source/' '/dest/'",
+		"knownHosts": "pv-migrate-sshd ssh-mldsa44-ed25519 AAAA\n",
+	}))
+
+	secret := rendered["pv-migrate/templates/rsync/secret.yaml"]
+	assert.Contains(t, secret, "knownHosts:")
+	assert.NotContains(t, secret, "privateKey:")
+
+	var job batchv1.Job
+	require.NoError(t, yaml.Unmarshal([]byte(rendered["pv-migrate/templates/rsync/job.yaml"]), &job))
+	assertVolumeMountPath(t, job.Spec.Template.Spec.Containers[0].VolumeMounts, "knownHosts", rsync.KnownHostsPath)
+}
+
+func assertVolumeMountPath(t *testing.T, mounts []corev1.VolumeMount, subPath, wantMountPath string) {
+	t.Helper()
+
+	for _, m := range mounts {
+		if m.SubPath == subPath {
+			assert.Equal(t, wantMountPath, m.MountPath)
+
+			return
+		}
+	}
+
+	t.Fatalf("no volumeMount found with subPath %q", subPath)
 }

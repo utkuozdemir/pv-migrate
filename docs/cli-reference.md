@@ -55,7 +55,7 @@ Flags:
   -R, --source-mount-read-write[=true|false]        Mount the source PVC in read-write mode
   -n, --source-namespace string                     Namespace of the source PVC
   -p, --source-path string                          Filesystem path to migrate in the source PVC (default "/")
-  -a, --ssh-key-algorithm string                    SSH key algorithm, one of rsa, ed25519 (default "ed25519")
+  -a, --ssh-key-algorithm string                    SSH key algorithm, one of mldsa44-ed25519, ed25519, rsa (default "mldsa44-ed25519")
       --ssh-reverse-tunnel-port int                 Port opened on the source pod's loopback for the SSH reverse tunnel. Only used by the local strategy (default 22000)
   -s, --strategies strings                          Comma-separated list of strategies in order (available: mount, clusterip, loadbalancer, nodeport, local) (default [mount,clusterip,loadbalancer])
   -v, --version[=true|false]                        Version for pv-migrate

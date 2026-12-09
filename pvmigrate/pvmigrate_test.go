@@ -101,3 +101,12 @@ func TestValidateID(t *testing.T) {
 		})
 	}
 }
+
+func TestMigrationApplyDefaultsKeyAlgorithm(t *testing.T) {
+	t.Parallel()
+
+	var m pvmigrate.Migration
+	m.ApplyDefaults()
+
+	assert.Equal(t, pvmigrate.MLDSA44Ed25519, m.KeyAlgorithm)
+}

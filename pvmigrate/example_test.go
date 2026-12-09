@@ -23,7 +23,7 @@ func Example() {
 			Path:           "/some/sub-path/",
 		},
 		Strategies:            []pvmigrate.Strategy{pvmigrate.Mount, pvmigrate.ClusterIP},
-		KeyAlgorithm:          pvmigrate.Ed25519,
+		KeyAlgorithm:          pvmigrate.MLDSA44Ed25519,
 		DeleteExtraneousFiles: true,
 		Logger:                slog.Default(),
 	}

@@ -707,8 +707,16 @@ func TestTopologyUsesRequiredAffinityForReadWriteROXClaim(t *testing.T) {
 	}
 	defaultTopo := resolveTopology(&defaultMig)
 
-	sshdDefault := buildSshdHelmValues(defaultTopo.sshd, "ssh-ed25519 AAAA")
-	rsyncDefault := buildRsyncHelmValues(defaultTopo.rsync, "rsync", "key", "/tmp/id")
+	testKeys := sshKeys{
+		userPub:      "ssh-ed25519 AAAA",
+		userPriv:     "key",
+		userPrivPath: "/tmp/id",
+		hostPriv:     "host-priv",
+		knownHosts:   "pv-migrate-sshd ssh-ed25519 BBBB\n",
+	}
+
+	sshdDefault := buildSshdHelmValues(defaultTopo.sshd, testKeys)
+	rsyncDefault := buildRsyncHelmValues(defaultTopo.rsync, "rsync", testKeys)
 
 	assert.Equal(t, src.AffinityHelmValues, sshdDefault[keyAffinity])
 	assert.Equal(t, pvc.RequiredNodeAffinity("node2"), rsyncDefault[keyAffinity])
@@ -720,7 +728,7 @@ func TestTopologyUsesRequiredAffinityForReadWriteROXClaim(t *testing.T) {
 	}
 	rwTopo := resolveTopology(&rwMig)
 
-	sshdRW := buildSshdHelmValues(rwTopo.sshd, "ssh-ed25519 AAAA")
+	sshdRW := buildSshdHelmValues(rwTopo.sshd, testKeys)
 	assert.Equal(t, pvc.RequiredNodeAffinity("node1"), sshdRW[keyAffinity])
 }
 

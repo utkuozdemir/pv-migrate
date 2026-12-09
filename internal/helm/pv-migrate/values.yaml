@@ -80,9 +80,14 @@ sshd:
   # -- Mount a private key into the SSHD pod
   privateKeyMount: false
   # -- The path to mount the private key
-  privateKeyMountPath: /tmp/id_ed25519
+  privateKeyMountPath: /tmp/id_mldsa44_ed25519
   # -- The private key content
   privateKey: ""
+
+  # -- The host private key content
+  hostKey: ""
+  # -- The known_hosts file content (used by the local strategy)
+  knownHosts: ""
 
   # -- Namespace to run SSHD pod in
   namespace: ""
@@ -158,9 +163,11 @@ rsync:
   # -- Mount a private key into the Rsync pod
   privateKeyMount: false
   # -- The path to mount the private key
-  privateKeyMountPath: /tmp/id_ed25519
+  privateKeyMountPath: /tmp/id_mldsa44_ed25519
   # -- The private key content
   privateKey: ""
+  # -- The known_hosts file content
+  knownHosts: ""
   # -- Number of retries to run rsync command
   maxRetries: 10
   # -- Waiting time between retries

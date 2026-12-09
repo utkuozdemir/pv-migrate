@@ -114,7 +114,7 @@ See [Bucket backup and restore](docs/backup-restore.md) for the backends, the ob
 ## Highlights
 
 - In-namespace, in-cluster and cross-cluster migrations
-- rsync over SSH with a freshly generated [Ed25519](https://en.wikipedia.org/wiki/EdDSA) or RSA key pair for every run
+- rsync over SSH with hybrid post-quantum key exchange, freshly generated `mldsa44-ed25519` (default), Ed25519, or RSA-3072 key pairs, and pinned per-run host keys
 - Backup to and restore from S3-compatible storage, Azure Blob, GCS, or any custom rclone remote
 - Several migration strategies, tried in order, with fallback:
   - mount both PVCs in a single pod (`mount`)

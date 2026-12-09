@@ -4,15 +4,25 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/neilotoole/slogt/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	gossh "golang.org/x/crypto/ssh"
+	v1 "k8s.io/api/core/v1"
+	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/rest"
 
+	"github.com/utkuozdemir/pv-migrate/internal/k8s"
+	"github.com/utkuozdemir/pv-migrate/internal/migration"
 	"github.com/utkuozdemir/pv-migrate/internal/progresslog"
+	"github.com/utkuozdemir/pv-migrate/internal/pvc"
+	"github.com/utkuozdemir/pv-migrate/internal/rsync"
 	rsyncprogress "github.com/utkuozdemir/pv-migrate/internal/rsync/progress"
+	"github.com/utkuozdemir/pv-migrate/internal/ssh"
 )
 
 // stubExitError stands in for the SSH exit error, whose status cannot be set from
@@ -124,4 +134,52 @@ func TestRsyncSessionErrorWithoutAnExitStatus(t *testing.T) {
 	err := rsyncSessionError(io.ErrUnexpectedEOF, nil)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	assert.NotContains(t, err.Error(), "rsync documents")
+}
+
+func TestBuildLocalValuesPinsHostKey(t *testing.T) {
+	t.Parallel()
+
+	keys, err := prepareLocalKeys("mldsa44-ed25519", slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+
+	cli := &k8s.ClusterClient{RestConfig: &rest.Config{Host: "https://127.0.0.1:6443"}, KubeClient: fake.NewClientset()}
+	mig := &migration.Migration{
+		Request: &migration.Request{KeyAlgorithm: "mldsa44-ed25519", Writer: io.Discard},
+		SourceInfo: &pvc.Info{
+			ClusterClient: cli,
+			Claim:         &v1.PersistentVolumeClaim{Namespace: "src-ns", Name: "src"},
+		},
+		DestInfo: &pvc.Info{
+			ClusterClient: cli,
+			Claim:         &v1.PersistentVolumeClaim{Namespace: "dst-ns", Name: "dst"},
+		},
+	}
+
+	srcVals := buildLocalSourceValues(mig, keys)
+	dstVals := buildLocalDestValues(mig, keys)
+
+	srcSSHD, ok := srcVals[sshdComponent].(map[string]any)
+	require.True(t, ok)
+	dstSSHD, ok := dstVals[sshdComponent].(map[string]any)
+	require.True(t, ok)
+
+	assert.Equal(t, "/tmp/id_mldsa44_ed25519", srcSSHD["privateKeyMountPath"])
+	assert.Equal(t, keys.userPriv, srcSSHD["privateKey"])
+	assert.NotEqual(t, keys.userPriv, dstSSHD["hostKey"], "host key must be distinct from user key")
+	assert.Equal(t, dstSSHD["hostKey"], srcSSHD["hostKey"])
+
+	hostPriv, ok := dstSSHD["hostKey"].(string)
+	require.True(t, ok)
+
+	hostSigner, err := gossh.ParsePrivateKey([]byte(hostPriv))
+	require.NoError(t, err)
+
+	wantKnownHosts := ssh.FormatKnownHostsEntry(
+		rsync.HostKeyAlias,
+		string(gossh.MarshalAuthorizedKey(hostSigner.PublicKey())),
+	)
+	assert.Equal(t, wantKnownHosts, srcSSHD["knownHosts"])
+	assert.Empty(t, dstSSHD["knownHosts"])
+	assert.Empty(t, dstSSHD["privateKey"])
+	assert.Contains(t, keys.hostAlgos, gossh.KeyAlgoMLDSA44Ed25519)
 }

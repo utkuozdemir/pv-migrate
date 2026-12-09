@@ -30,8 +30,9 @@ const (
 type KeyAlgorithm string
 
 const (
-	Ed25519 KeyAlgorithm = "ed25519"
-	RSA     KeyAlgorithm = "rsa"
+	MLDSA44Ed25519 KeyAlgorithm = "mldsa44-ed25519"
+	Ed25519        KeyAlgorithm = "ed25519"
+	RSA            KeyAlgorithm = "rsa"
 )
 
 const (
@@ -55,7 +56,7 @@ const MaxIDLength = opid.MaxLength
 var (
 	DefaultStrategies = []Strategy{Mount, ClusterIP, LoadBalancer}
 	AllStrategies     = []Strategy{Mount, ClusterIP, LoadBalancer, NodePort, Local}
-	KeyAlgorithms     = []KeyAlgorithm{RSA, Ed25519}
+	KeyAlgorithms     = []KeyAlgorithm{MLDSA44Ed25519, Ed25519, RSA}
 )
 
 // PVC identifies a PersistentVolumeClaim to migrate data from or to.
@@ -175,7 +176,7 @@ func (m *Migration) ApplyDefaults() {
 	}
 
 	if m.KeyAlgorithm == "" {
-		m.KeyAlgorithm = Ed25519
+		m.KeyAlgorithm = MLDSA44Ed25519
 	}
 
 	if m.SSHReverseTunnelPort == 0 {

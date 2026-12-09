@@ -48,9 +48,16 @@ func TestTwoReleaseValuesFollowNetworkPolicyPermission(t *testing.T) {
 	t.Parallel()
 
 	side := componentSide{info: pvcInfoForTest("ns", "pvc"), mountPath: srcMountPath, readOnly: true}
+	keys := sshKeys{
+		userPub:      "ssh-ed25519 AAAA",
+		userPriv:     "key",
+		userPrivPath: "/tmp/id_ed25519",
+		hostPriv:     "host-priv",
+		knownHosts:   "pv-migrate-sshd ssh-ed25519 BBBB\n",
+	}
 	values := map[string]any{
-		sshdComponent:  buildSshdHelmValues(side, "ssh-ed25519 AAAA"),
-		rsyncComponent: buildRsyncHelmValues(side, "rsync -a '/source/' '/dest/'", "key", "/tmp/id_ed25519"),
+		sshdComponent:  buildSshdHelmValues(side, keys),
+		rsyncComponent: buildRsyncHelmValues(side, "rsync -a '/source/' '/dest/'", keys),
 	}
 
 	helm.DisableNetworkPoliciesWhereForbidden(t.Context(), values, denyAll, slogt.New(t))
