@@ -40,6 +40,17 @@ func TestParseLineZeroPercent(t *testing.T) {
 	assert.Equal(t, int64(0), p.Transferred)
 }
 
+func TestParseLineZeroPercentWithTransferredBytes(t *testing.T) {
+	t.Parallel()
+
+	line := "     32,768   0%    0.00kB/s    0:00:00"
+	got, err := progress.ParseLine(line)
+	require.NoError(t, err)
+	assert.Equal(t, 0, got.Percentage)
+	assert.Equal(t, int64(32768), got.Transferred)
+	assert.GreaterOrEqual(t, got.Total, got.Transferred)
+}
+
 func TestParseLineRsync35ByteUnitSuffix(t *testing.T) {
 	t.Parallel()
 

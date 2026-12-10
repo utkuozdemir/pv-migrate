@@ -71,15 +71,6 @@ func ParseLine(line string) (Progress, error) {
 		return Progress{}, fmt.Errorf("cannot parse percentage: %w", err)
 	}
 
-	if percentage == 0 {
-		return Progress{
-			Line:        line,
-			Percentage:  0,
-			Transferred: 0,
-			Total:       0,
-		}, nil
-	}
-
 	transferred, err := parseNumBytes(prMatches["bytes"])
 	if err != nil {
 		return Progress{}, err
