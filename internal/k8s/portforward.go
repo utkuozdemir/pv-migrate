@@ -30,8 +30,12 @@ func PortForward(ctx context.Context, req *PortForwardRequest, logger *slog.Logg
 		return fmt.Errorf("failed to parse target url: %w", err)
 	}
 
+	// JoinPath does not escape its elements, so escape the pod namespace and
+	// name explicitly. Valid Kubernetes names are unaffected by this, and it
+	// keeps a slash or a question mark from splitting the path into extra
+	// segments if a name ever carried one.
 	targetURL = targetURL.JoinPath(
-		"api", "v1", "namespaces", req.PodNs, "pods", req.PodName, "portforward",
+		"api", "v1", "namespaces", url.PathEscape(req.PodNs), "pods", url.PathEscape(req.PodName), "portforward",
 	)
 
 	transport, upgrader, err := spdy.RoundTripperFor(req.RestConfig)
