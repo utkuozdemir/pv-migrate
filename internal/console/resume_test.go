@@ -65,7 +65,7 @@ func protocolVectorCases() []protocolVectorCase {
 				"--namespace",
 				"team-α",
 			},
-			cwd:       "/Users/alice/my projects/café 日本語",
+			cwd:       "/Users/alice/my projects/café \u65e5\u672c\u8a9e",
 			authValue: "token-with:colon-and-é",
 			wantReg: "\x1b]7577;pid=9001:ts=1700000100:" +
 				"argv=WyIvdXNyL2xvY2FsL2Jpbi9rdWJlY3RsLXB2X21pZ3JhdGUiLCJzdGF0dXMiLCJteS1vcCIsIi1m" +
@@ -236,7 +236,7 @@ func TestStatusRegisterResume_ConcurrentClearAndStatusWrites(t *testing.T) {
 	status := NewStatus(writer)
 
 	clearResume := status.registerResume([]string{"pv-migrate", "status", "op-1", "-f"}, resumeEnv{
-		token: "concurrent-auth",
+		token: t.Name(),
 		pid:   777,
 		cwd:   func() (string, error) { return "/work", nil },
 		now:   func() time.Time { return time.Unix(1700000500, 0) },
@@ -285,7 +285,7 @@ func TestStatusRegisterResume_WriterErrorIgnored(t *testing.T) {
 
 	assert.NotPanics(t, func() {
 		clearResume := status.registerResume([]string{"pv-migrate", "status", "op-1", "-f"}, resumeEnv{
-			token: "writer-err-auth",
+			token: t.Name(),
 			pid:   888,
 			cwd:   func() (string, error) { return "/work", nil },
 			now:   func() time.Time { return time.Unix(1700000600, 0) },
