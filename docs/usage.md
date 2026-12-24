@@ -47,6 +47,20 @@ Terminals that support either sequence show live progress indicators while runni
 Terminals that only know the older `OSC 9` notification sequence may interpret `OSC 9;4` as notifications.
 Emission is turned off automatically when stderr is piped, in `--log-format json` mode, or when `TERM=dumb`.
 
+### Automatic reattachment (`OSC 7577`)
+
+When following an actively running detached operation with `pv-migrate status <id> --follow`, `pv-migrate` also supports the `OSC 7577` (Program Resume Protocol) so a supporting terminal can automatically reattach after a restart or disconnect.
+This is opt-in and only activates when the terminal provides `OSC7577_TOKEN` in the process environment; configure your terminal's program-resume trust policy to allow `pv-migrate` (or the `kubectl-pv_migrate` plugin executable when invoked through `kubectl`).
+
+Resume registration is emitted only when:
+
+- stderr is an interactive terminal (not piped, not `--log-format json`, and not `TERM=dumb`),
+- `OSC7577_TOKEN` is set and non-empty, and
+- the matched data mover job is actively running (not pending, succeeded, or failed).
+
+`pv-migrate` registers a canonical `status <id> -f` invocation (including any `--kubeconfig`, `--context`, and `--namespace` flags passed) and clears the registration as soon as the follow finishes, fails, or is cancelled.
+In terminals without `OSC 7577` support, or whenever automatic resume is not enabled, reattach manually by running `pv-migrate status <id> --follow` (with the same cluster and namespace flags if used).
+
 ## Where to go next
 
 - [PVC-to-PVC migration](migrate.md) if you are moving data between Kubernetes volumes.
