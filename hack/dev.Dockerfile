@@ -102,7 +102,7 @@ RUN git init -q . \
 # anyway. Every finding fails the stage, and an accepted one is listed in the
 # config with its reason. Its own image rather than the tools stage: the
 # binary is built against glibc and does not run on alpine.
-FROM ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 AS lint-workflows
+FROM ghcr.io/zizmorcore/zizmor:1.34.0@sha256:7f345fd799c6c70a228d2e32e36cd5cf679fd622bc4431bc9cd8a8c02cda27c3 AS lint-workflows
 WORKDIR /src
 COPY .github ./.github
 RUN zizmor --offline --config .github/zizmor.yml .github
