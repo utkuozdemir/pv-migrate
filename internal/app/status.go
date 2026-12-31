@@ -55,54 +55,80 @@ func buildStatusCmd(logger **slog.Logger) *cobra.Command {
 	return cmd
 }
 
+type statusOptions struct {
+	execName       string
+	kubeconfig     string
+	kubeContext    string
+	namespace      string
+	operationID    string
+	follow         bool
+	structuredLogs bool
+}
+
+type jobFollowerFunc func(
+	ctx context.Context, cli kubernetes.Interface, job *batchv1.Job, structuredLogs bool, logger *slog.Logger,
+) error
+
 func runStatus(
 	ctx context.Context, logger *slog.Logger, kubeconfig, kubeContext, namespace, operationID string,
 	follow, structuredLogs bool,
 ) error {
+	opts := statusOptions{
+		execName:       currentExecName(),
+		kubeconfig:     kubeconfig,
+		kubeContext:    kubeContext,
+		namespace:      namespace,
+		operationID:    operationID,
+		follow:         follow,
+		structuredLogs: structuredLogs,
+	}
+
 	if follow {
 		return runWithTerminalStatus(
 			ctx, os.Stderr, structuredLogs,
 			"Following "+operationID, "Operation "+operationID+" succeeded",
 			func(ctx context.Context) error {
-				return executeStatus(ctx, logger, kubeconfig, kubeContext, namespace, operationID, true, structuredLogs)
+				return executeStatus(ctx, logger, opts)
 			},
 		)
 	}
 
-	return executeStatus(ctx, logger, kubeconfig, kubeContext, namespace, operationID, false, structuredLogs)
+	return executeStatus(ctx, logger, opts)
 }
 
-func executeStatus(
-	ctx context.Context, logger *slog.Logger, kubeconfig, kubeContext, namespace, operationID string,
-	follow, structuredLogs bool,
+func executeStatus(ctx context.Context, logger *slog.Logger, opts statusOptions) error {
+	client, err := k8s.GetClusterClient(opts.kubeconfig, opts.kubeContext, logger)
+	if err != nil {
+		return err
+	}
+
+	return executeStatusWithClient(ctx, client.KubeClient, client.NsInContext, opts, logger, followJobProgress)
+}
+
+func executeStatusWithClient(
+	ctx context.Context,
+	cli kubernetes.Interface,
+	defaultNamespace string,
+	opts statusOptions,
+	logger *slog.Logger,
+	followFn jobFollowerFunc,
 ) error {
-	client, err := k8s.GetClusterClient(kubeconfig, kubeContext, logger)
-	if err != nil {
-		return err
-	}
-
-	ns := namespace
+	ns := opts.namespace
 	if ns == "" {
-		ns = client.NsInContext
+		ns = defaultNamespace
 	}
 
-	job, err := k8s.FindDataMoverJob(ctx, client.KubeClient, ns, operationID, logger)
+	job, err := k8s.FindDataMoverJob(ctx, cli, ns, opts.operationID, logger)
 	if err != nil {
 		return err
 	}
 
-	if follow {
-		// No special case for an already-finished job: the waiter handles a
-		// terminal pod, and it is the only path that explains the exit code.
-		err = followJobProgress(ctx, client.KubeClient, job, structuredLogs, logger)
-		job = refreshJob(ctx, client.KubeClient, job, logger)
-		printJobStatus(job, logger)
-
-		return err
+	if opts.follow {
+		return followStatusJob(ctx, cli, job, opts, logger, followFn)
 	}
 
 	if job.Status.Active > 0 {
-		printJobProgress(ctx, client.KubeClient, job, logger)
+		printJobProgress(ctx, cli, job, logger)
 	}
 
 	// A failed operation is why status gets run at all, so the one-line status
@@ -110,13 +136,72 @@ func executeStatus(
 	// the evidence below it has context, then the explanation closes, and the
 	// exit code is non-zero so automation sees the failure too.
 	if job.Status.Failed > 0 {
-		return reportFailedJob(ctx, client.KubeClient, job, operationID, structuredLogs, logger)
+		return reportFailedJob(ctx, cli, job, opts.operationID, opts.structuredLogs, logger)
 	}
 
 	printJobStatus(job, logger)
-	k8s.WarnCompletedJob(ctx, client.KubeClient, job, narrate.Detail(logger, 1))
+	k8s.WarnCompletedJob(ctx, cli, job, narrate.Detail(logger, 1))
 
 	return nil
+}
+
+func followStatusJob(
+	ctx context.Context,
+	cli kubernetes.Interface,
+	job *batchv1.Job,
+	opts statusOptions,
+	logger *slog.Logger,
+	followFn jobFollowerFunc,
+) error {
+	if status := console.StatusFromContext(ctx); status != nil && isJobRunning(job) {
+		clearResume := status.RegisterResume(statusResumeArgs(opts))
+		defer clearResume()
+
+		stopClear := context.AfterFunc(ctx, clearResume)
+		defer stopClear()
+	}
+
+	// No special case for an already-finished job: the waiter handles a
+	// terminal pod, and it is the only path that explains the exit code.
+	err := followFn(ctx, cli, job, opts.structuredLogs, logger)
+	job = refreshJob(ctx, cli, job, logger)
+	printJobStatus(job, logger)
+
+	return err
+}
+
+func currentExecName() string {
+	if len(os.Args) == 0 {
+		return ""
+	}
+
+	return os.Args[0]
+}
+
+func isJobRunning(job *batchv1.Job) bool {
+	return job != nil && job.Status.Active > 0 && job.Status.Succeeded == 0 && job.Status.Failed == 0
+}
+
+func statusResumeArgs(opts statusOptions) []string {
+	if opts.execName == "" || opts.operationID == "" {
+		return nil
+	}
+
+	args := []string{opts.execName, "status", opts.operationID, "-f"}
+
+	if opts.kubeconfig != "" {
+		args = append(args, "--kubeconfig", opts.kubeconfig)
+	}
+
+	if opts.kubeContext != "" {
+		args = append(args, "--context", opts.kubeContext)
+	}
+
+	if opts.namespace != "" {
+		args = append(args, "--namespace", opts.namespace)
+	}
+
+	return args
 }
 
 func reportFailedJob(
